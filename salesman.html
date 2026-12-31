@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>VITTIO Salesman Tracker</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0; background: #f3f4f6; color: #1f2937; }
+  .top { background: #0f6e56; color: #fff; padding: 14px 16px; display: flex; justify-content: space-between; align-items: center; }
+  .top h2 { margin: 0; font-size: 18px; }
+  .wrap { max-width: 600px; margin: 14px auto; padding: 0 12px; }
+  .card { background: #fff; border-radius: 10px; padding: 14px; margin-bottom: 12px; box-shadow: 0 1px 4px rgba(0,0,0,0.08); }
+  .btn { width: 100%; padding: 11px; border: none; border-radius: 8px; font-weight: bold; font-size: 14px; cursor: pointer; margin-top: 8px; }
+  .b-green { background: #0f6e56; color: #fff; }
+  .b-gold { background: #d97706; color: #fff; }
+  .b-blue { background: #2563eb; color: #fff; }
+  .b-dark { background: #1e293b; color: #fff; width: auto; padding: 6px 12px; margin: 0; font-size: 12px; }
+  input, select { width: 100%; padding: 9px; margin: 5px 0 10px; border: 1px solid #cbd5e1; border-radius: 7px; box-sizing: border-box; font-size: 14px; }
+  label { font-size: 12px; font-weight: bold; color: #4b5563; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .stat { background: #ecfdf5; border: 1px solid #a7f3d0; padding: 10px; border-radius: 8px; text-align: center; }
+  .stat b { font-size: 18px; color: #065f46; display: block; }
+  .visit-item { border-bottom: 1px solid #e5e7eb; padding: 10px 0; font-size: 13px; }
+  .visit-item img { width: 100%; max-height: 220px; object-fit: cover; border-radius: 8px; margin-top: 6px; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+
+<div class="top">
+  <div>
+    <h2>VITTIO Salesman Tracker</h2>
+    <small style="color:#a7f3d0;">Live GPS & Camera Verification</small>
+  </div>
+  <button class="btn b-dark" onclick="toggleAdmin()">🔐 Boss View</button>
+</div>
+
+<div class="wrap">
+  <!-- SALESMAN VIEW -->
+  <div id="salesView">
+    <div class="card">
+      <label>Salesman Name (सेल्समैन का नाम)</label>
+      <input type="text" id="smName" placeholder="अपना नाम लिखें..." onchange="saveName()">
+      <div class="grid">
+        <button class="btn b-green" onclick="markDay('START')">▶️ Start Day</button>
+        <button class="btn b-gold" onclick="markDay('END')">⏹️ End Day</button>
+      </div>
+      <p id="attStatus" style="font-size:12px; color:#0f6e56; margin:8px 0 0; font-weight:bold;"></p>
+    </div>
+
+    <div class="card">
+      <h3 style="margin:0 0 10px; font-size:16px;">📍 New Shop Visit / Order</h3>
+      <label>Shop / Party Name (दुकान का नाम) *</label>
+      <input type="text" id="vShop" placeholder="e.g. Krishna Silk House">
+
+      <label>City / Market (शहर / मार्केट) *</label>
+      <input type="text" id="vCity" placeholder="e.g. Ahmedabad / Rajkot">
+
+      <label>Visit Type (विज़िट का कारण)</label>
+      <select id="vType">
+        <option value="New Order">New Order (नया ऑर्डर)</option>
+        <option value="Payment Collection">Payment Collection (उगाही)</option>
+        <option value="Catalog Show">Catalog / Sample Show</option>
+        <option value="No Order / Closed">No Order / Shop Closed</option>
+      </select>
+
+      <div class="grid">
+        <div>
+          <label>Order Amt (₹)</label>
+          <input type="number" id="vOrder" value="0">
+        </div>
+        <div>
+          <label>Collection (₹)</label>
+          <input type="number" id="vColl" value="0">
+        </div>
+      </div>
+
+      <label>Live Shop Photo (केवल लाइव कैमरा चलेगा) *</label>
+      <input type="file" id="vCam" accept="image/*" capture="environment" onchange="processPhoto(event)">
+      <canvas id="stampCanvas" class="hidden"></canvas>
+      <img id="previewImg" class="hidden" style="width:100%; border-radius:8px; margin-bottom:8px;">
+      <p id="gpsInfo" style="font-size:12px; color:#2563eb; margin:4px 0;"></p>
+
+      <button class="btn b-green" onclick="saveVisit()">✅ Submit Verified Visit</button>
+    </div>
+
+    <div class="card">
+      <div class="grid">
+        <div class="stat"><small>Today Visits</small><b id="stVisits">0</b></div>
+        <div class="stat"><small>TA/DA Status</small><b id="stTada">Pending</b></div>
+      </div>
+      <button class="btn b-blue" onclick="sendWhatsAppReport()">📲 Send Daily Report to Boss (WhatsApp)</button>
+    </div>
+  </div>
+
+  <!-- BOSS / ADMIN VIEW -->
+  <div id="adminView" class="hidden">
+    <div class="card">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <h3 style="margin:0;">👑 Boss Verification Dashboard</h3>
+        <button class="btn b-dark" onclick="exportVisits()">💾 Export JSON</button>
+      </div>
+      <p style="font-size:12px; color:#6b7280;">हर विज़िट की लाइव फोटो, समय और Google Maps लोकेशन नीचे देखें:</p>
+      <div id="adminList"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+  var KEY = 'vittio_salesman_db_v1';
+  var data = { name: '', attendance: [], visits: [] };
+  var currentPhoto = '';
+  var currentLat = '';
+  var currentLng = '';
+
+  function init() {
+    var s = localStorage.getItem(KEY);
+    if (s) { try { data = JSON.parse(s); } catch(e) {} }
+    document.getElementById('smName').value = data.name || '';
+    updateUI();
+  }
+
+  function save() {
+    localStorage.setItem(KEY, JSON.stringify(data));
+    updateUI();
+  }
+
+  function saveName() {
+    data.name = document.getElementById('smName').value.trim();
+    save();
+  }
+
+  function markDay(status) {
+    var nm = document.getElementById('smName').value.trim();
+    if (!nm) { alert('कृपया पहले अपना नाम लिखें!'); return; }
+    data.name = nm;
+    navigator.geolocation.getCurrentPosition(function(pos) {
+      var t = new Date().toLocaleTimeString();
+      var d = new Date().toISOString().slice(0,10);
+      data.attendance.unshift({ date: d, time: t, status: status, lat: pos.coords.latitude, lng: pos.coords.longitude });
+      save();
+      alert(status + ' marked at ' + t + ' with GPS!');
+    }, function() {
+      alert('कृपया मोबाइल का GPS (Location) चालू करें!');
+    });
+  }
+
+  function processPhoto(e) {
+    var file = e.target.files[0];
+    if (!file) return;
+    document.getElementById('gpsInfo').innerText = '📍 GPS लोकेशन और समय फोटो पर जोड़ा जा रहा है...';
+
+    navigator.geolocation.getCurrentPosition(function(pos) {
+      currentLat = pos.coords.latitude.toFixed(5);
+      currentLng = pos.coords.longitude.toFixed(5);
+      document.getElementById('gpsInfo').innerText = '📍 GPS Locked: ' + currentLat + ', ' + currentLng;
+      stampImage(file, currentLat + ', ' + currentLng);
+    }, function() {
+      currentLat = '0'; currentLng = '0';
+      document.getElementById('gpsInfo').innerText = '⚠️ GPS बंद है! केवल समय छपेगा।';
+      stampImage(file, 'GPS OFF');
+    });
+  }
+
+  function stampImage(file, gpsText) {
+    var reader = new FileReader();
+    reader.onload = function(ev) {
+      var img = new Image();
+      img.onload = function() {
+        var canvas = document.getElementById('stampCanvas');
+        var ctx = canvas.getContext('2d');
+        var w = 600;
+        var h = Math.round(img.height * (w / img.width));
+        canvas.width = w; canvas.height = h;
+        ctx.drawImage(img, 0, 0, w, h);
+
+        ctx.fillStyle = 'rgba(0,0,0,0.65)';
+        ctx.fillRect(0, h - 65, w, 65);
+        ctx.fillStyle = '#fff';
+        ctx.font = 'bold 16px sans-serif';
+        var sm = document.getElementById('smName').value || 'Salesman';
+        var city = document.getElementById('vCity').value || '';
+        ctx.fillText('VITTIO VERIFIED | ' + sm + ' (' + city + ')', 12, h - 38);
+        ctx.font = '14px sans-serif';
+        ctx.fillText('Time: ' + new Date().toLocaleString() + ' | GPS: ' + gpsText, 12, h - 14);
+
+        currentPhoto = canvas.toDataURL('image/jpeg', 0.65);
+        var prev = document.getElementById('previewImg');
+        prev.src = currentPhoto;
+        prev.classList.remove('hidden');
+      };
+      img.src = ev.target.result;
+    };
+    reader.readAsDataURL(file);
+  }
+
+  function saveVisit() {
+    var sm = document.getElementById('smName').value.trim();
+    var shop = document.getElementById('vShop').value.trim();
+    var city = document.getElementById('vCity').value.trim();
+    if (!sm || !shop || !city) { alert('कृपया नाम, दुकान और शहर भरें!'); return; }
+    if (!currentPhoto) { alert('कृपया दुकान की लाइव फोटो खींचें!'); return; }
+
+    data.name = sm;
+    data.visits.unshift({
+      id: Date.now(),
+      date: new Date().toISOString().slice(0,10),
+      time: new Date().toLocaleTimeString(),
+      salesman: sm,
+      shop: shop,
+      city: city,
+      type: document.getElementById('vType').value,
+      order: parseFloat(document.getElementById('vOrder').value) || 0,
+      coll: parseFloat(document.getElementById('vColl').value) || 0,
+      lat: currentLat,
+      lng: currentLng,
+      photo: currentPhoto
+    });
+
+    document.getElementById('vShop').value = '';
+    document.getElementById('vOrder').value = '0';
+    document.getElementById('vColl').value = '0';
+    document.getElementById('previewImg').classList.add('hidden');
+    currentPhoto = '';
+    save();
+    alert('✅ Visit Saved with GPS & Live Photo!');
+  }
+
+  function updateUI() {
+    var today = new Date().toISOString().slice(0,10);
+    var todayVisits = data.visits.filter(function(v) { return v.date === today; });
+    document.getElementById('stVisits').innerText = todayVisits.length;
+    document.getElementById('stTada').innerText = todayVisits.length >= 8 ? '✅ Approved' : (8 - todayVisits.length) + ' More Needed';
+
+    var att = data.attendance.find(function(a) { return a.date === today; });
+    if (att) document.getElementById('attStatus').innerText = 'Last Attendance: ' + att.status + ' at ' + att.time;
+
+    var html = data.visits.map(function(v) {
+      var mapUrl = 'https://google.com' + v.lat + ',' + v.lng;
+      return '<div class="visit-item">' +
